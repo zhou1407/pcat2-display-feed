@@ -65,6 +65,10 @@ type App struct {
 
 	modem modemState
 
+	offPing offPingState
+	offNet  offNetState
+	offDisk offDiskState
+
 	stop chan struct{}
 }
 
@@ -115,6 +119,14 @@ func (a *App) Run() error {
 	}
 	go a.movementLoop()
 	go a.modemLoop()
+
+	if a.cfg.ScreenTheme == "official" {
+		if initOfficialTheme(officialAssetsDir, a.cfg.OfficialTheme) {
+			a.startOfficialLoops()
+		} else {
+			log.Printf("pcat2d: screen_theme=official but assets missing; using custom pages")
+		}
+	}
 
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
@@ -302,7 +314,7 @@ func (a *App) tick() {
 		log.Printf("pcat2d: screen off (idle %s)", time.Since(last).Round(time.Second))
 		return
 	}
-	if _, err := a.disp.ShowDiff(a.renderPageIdx(page, info)); err != nil {
+	if _, err := a.disp.ShowDiff(a.renderFrame(page, info)); err != nil {
 		log.Printf("pcat2d: flush: %v", err)
 	}
 }
@@ -312,7 +324,7 @@ func (a *App) redraw() {
 	page := a.page
 	info := a.info
 	a.mu.Unlock()
-	if err := a.disp.ShowFull(a.renderPageIdx(page, info)); err != nil {
+	if err := a.disp.ShowFull(a.renderFrame(page, info)); err != nil {
 		log.Printf("pcat2d: flush: %v", err)
 	}
 }
@@ -349,20 +361,23 @@ func (a *App) onKey() {
 // scan-out and the transition has no full-frame tearing.
 func (a *App) nextPage() {
 	a.mu.Lock()
+	n := livePageCount(a.cfg.ScreenTheme)
+	last := n - 1
 	to := a.page
-	if a.page == pageCount-1 && a.subpage+1 < a.devPages() {
+	// The classic device page carries extra subpages; template pages do not.
+	if !themeOfficial(a.cfg.ScreenTheme) && a.page == last && a.subpage+1 < a.devPages() {
 		a.subpage++
 	} else {
-		to = (a.page + 1) % pageCount
+		to = (a.page + 1) % n
 		a.page = to
-		if to == pageCount-1 {
+		if to == last {
 			a.subpage = 0
 		}
 	}
 	info := a.info
 	a.mu.Unlock()
 
-	newImg := a.renderPageIdx(to, info)
+	newImg := a.renderFrame(to, info)
 	if err := a.disp.WipeTo(newImg, animationFrames, animationDuration); err != nil {
 		log.Printf("pcat2d: wipe: %v", err)
 	}
@@ -438,7 +453,7 @@ func (a *App) status() statusOut {
 	return statusOut{
 		Awake:         awake,
 		Page:          page,
-		Pages:         pageCount,
+		Pages:         livePageCount(cfg.ScreenTheme),
 		Brightness:    brightness,
 		KeyPresses:    keyPresses,
 		BatteryPct:    info.BatteryPct,
@@ -471,6 +486,8 @@ func (a *App) status() statusOut {
 		MCUErr:        mcuErr,
 		Subpage:       subpage,
 		MonthlyLimitGB: cfg.MonthlyLimitGB,
+		ScreenTheme:    cfg.ScreenTheme,
+		OfficialTheme:  cfg.OfficialTheme,
 		UsedDayMB:     usedDay,
 		UsedMonthMB:   usedMonth,
 
@@ -586,8 +603,9 @@ func (a *App) execCtl(req ctlRequest) ctlResponse {
 
 	case "page":
 		v, err := strconv.Atoi(req.Arg)
-		if err != nil || v < 0 || v >= pageCount {
-			return ctlResponse{OK: false, Err: fmt.Sprintf("usage: page 0..%d", pageCount-1)}
+		n := a.pages()
+		if err != nil || v < 0 || v >= n {
+			return ctlResponse{OK: false, Err: fmt.Sprintf("usage: page 0..%d", n-1)}
 		}
 		a.mu.Lock()
 		a.page = v
@@ -623,6 +641,8 @@ type setReq struct {
 	DimChargerSec *int    `json:"dim_charger_sec"`
 	Movement      *bool   `json:"movement"`
 	MonthlyLimitGB *int   `json:"monthly_limit_gb"`
+	ScreenTheme    *string `json:"screen_theme"`
+	OfficialTheme  *string `json:"official_theme"`
 }
 
 // unwrapData accepts both a flat object and the {"data": {...}} wrapper that
@@ -720,6 +740,20 @@ func (a *App) handleSet(raw string) ctlResponse {
 		}
 		cfg.MonthlyLimitGB = *p.MonthlyLimitGB
 	}
+	if p.ScreenTheme != nil {
+		switch *p.ScreenTheme {
+		case "official", "custom":
+			cfg.ScreenTheme = *p.ScreenTheme
+		default:
+			return ctlResponse{OK: false, Err: "screen_theme must be official|custom"}
+		}
+	}
+	if p.OfficialTheme != nil {
+		if !validOfficialTheme(*p.OfficialTheme) {
+			return ctlResponse{OK: false, Err: "official_theme must be official or a theme name [a-z0-9_]"}
+		}
+		cfg.OfficialTheme = *p.OfficialTheme
+	}
 	if p.LEDMode != nil {
 		cfg.LED.Mode = *p.LEDMode
 	}
@@ -774,6 +808,16 @@ func (a *App) handleSet(raw string) ctlResponse {
 	if outputsChanged {
 		if err := a.dev.ApplyOutputs(cfg.LED, cfg.Beeper); err != nil {
 			errs = append(errs, "outputs: "+err.Error())
+		}
+	}
+	// A theme switch reloads the template and redraws through it: with
+	// screen_theme=official the panel renders officialui.RenderPage directly.
+	if (p.ScreenTheme != nil || p.OfficialTheme != nil) && cfg.ScreenTheme == "official" {
+		if initOfficialTheme(officialAssetsDir, cfg.OfficialTheme) {
+			a.startOfficialLoops()
+		}
+		if awake {
+			a.redraw()
 		}
 	}
 	if p.ChargeLimit != nil {

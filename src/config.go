@@ -16,30 +16,34 @@ const configPath = "/etc/config/pcat2d"
 
 // Config holds all persistent settings.
 type Config struct {
-	FanMode       string         `json:"fan_mode"`       // smart_cool | smart_quiet | manual
-	FanLevel      int            `json:"fan_level"`      // 1..9 (manual)
-	ChargeLimit   int            `json:"charge_limit"`   // 50..100 %
-	LED           OutputSchedule `json:"led"`            // power LED
-	Beeper        OutputSchedule `json:"beeper"`         // beeper
-	Brightness    int            `json:"brightness"`     // 0..100 %
-	DimBatterySec int            `json:"dim_battery_sec"` // screen-off timeout on battery
-	DimChargerSec int            `json:"dim_charger_sec"` // screen-off timeout while charging
-	Movement      bool           `json:"movement"`        // movement wake enabled
-	MonthlyLimitGB int           `json:"monthly_limit_gb"` // 5G monthly traffic cap (GB)
+	FanMode        string         `json:"fan_mode"`         // smart_cool | smart_quiet | manual
+	FanLevel       int            `json:"fan_level"`        // 1..9 (manual)
+	ChargeLimit    int            `json:"charge_limit"`     // 50..100 %
+	LED            OutputSchedule `json:"led"`              // power LED
+	Beeper         OutputSchedule `json:"beeper"`           // beeper
+	Brightness     int            `json:"brightness"`       // 0..100 %
+	DimBatterySec  int            `json:"dim_battery_sec"`  // screen-off timeout on battery
+	DimChargerSec  int            `json:"dim_charger_sec"`  // screen-off timeout while charging
+	Movement       bool           `json:"movement"`         // movement wake enabled
+	MonthlyLimitGB int            `json:"monthly_limit_gb"` // 5G monthly traffic cap (GB)
+	ScreenTheme    string         `json:"screen_theme"`     // official | custom
+	OfficialTheme  string         `json:"official_theme"`   // official | aurora | neon_cyber | sunset_synth | mono_classic
 }
 
 func defaultConfig() *Config {
 	return &Config{
-		FanMode:       "smart_cool",
-		FanLevel:      4,
-		ChargeLimit:   100,
-		LED:           OutputSchedule{Mode: "on", Start: "08:00", End: "22:00"},
-		Beeper:        OutputSchedule{Mode: "on", Start: "08:00", End: "22:00"},
-		Brightness:    50,
-		DimBatterySec: 60,
-		DimChargerSec: 300,
-		Movement:      true,
+		FanMode:        "smart_cool",
+		FanLevel:       4,
+		ChargeLimit:    100,
+		LED:            OutputSchedule{Mode: "on", Start: "08:00", End: "22:00"},
+		Beeper:         OutputSchedule{Mode: "on", Start: "08:00", End: "22:00"},
+		Brightness:     50,
+		DimBatterySec:  60,
+		DimChargerSec:  300,
+		Movement:       true,
 		MonthlyLimitGB: 9999,
+		ScreenTheme:    "official",
+		OfficialTheme:  "official",
 	}
 }
 
@@ -102,9 +106,36 @@ func LoadConfig() *Config {
 			if v, err := strconv.Atoi(val); err == nil && v >= 1 && v <= 9999 {
 				c.MonthlyLimitGB = v
 			}
+		case "screen_theme":
+			if val == "official" || val == "custom" {
+				c.ScreenTheme = val
+			}
+		case "official_theme":
+			if validOfficialTheme(val) {
+				c.OfficialTheme = val
+			}
 		}
 	}
 	return c
+}
+
+// validOfficialTheme reports whether name is a theme selector the official
+// renderer accepts: empty, "official"/"default", or a plain [a-z0-9_]
+// identifier (it is also used as a file name, so nothing else is allowed).
+func validOfficialTheme(name string) bool {
+	if name == "" || name == "official" || name == "default" {
+		return true
+	}
+	if len(name) > 32 {
+		return false
+	}
+	for _, r := range name {
+		if r == '_' || (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			continue
+		}
+		return false
+	}
+	return true
 }
 
 func setScheduleField(s *OutputSchedule, key, val string) {
@@ -143,6 +174,8 @@ func (c *Config) Save() error {
 		b.WriteString("\toption movement '0'\n")
 	}
 	fmt.Fprintf(&b, "\toption monthly_limit_gb '%d'\n", c.MonthlyLimitGB)
+	fmt.Fprintf(&b, "\toption screen_theme '%s'\n", c.ScreenTheme)
+	fmt.Fprintf(&b, "\toption official_theme '%s'\n", c.OfficialTheme)
 
 	tmp := configPath + ".tmp"
 	if err := os.WriteFile(tmp, []byte(b.String()), 0644); err != nil {

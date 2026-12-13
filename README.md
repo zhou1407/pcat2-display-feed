@@ -11,6 +11,8 @@ Photonicat2（RK3576）板载 GC9307 SPI 小屏的**用户态**显示与控制�
 
 测试环境：ImmortalWrt SNAPSHOT r42943（kernel 6.18.55，rockchip/armv8，ariaboard_photonicat2）。
 
+0.4.0 起内置官方模板渲染器与四套配色主题，屏幕内容按官方 4 页版式绘制，可在 LuCI 里切换主题。
+
 ## 功能
 
 屏幕（小屏，172×320）：
@@ -22,6 +24,9 @@ Photonicat2（RK3576）板载 GC9307 SPI 小屏的**用户态**显示与控制�
 - 电源键：亮屏时翻页；暗屏时第一次按键仅唤醒
 - 翻页帘幕动画（0.5 s，8 行条带部分刷新，无撕裂）
 - 3 个内置页面：SYSTEM（电池/充电/温度/运行时间）、CPU（8 核占用/内存/磁盘/网络）、DEVICE（板温/风扇/按键/系统信息）
+ - 4 页官方版式：5G 流量/电池、网络信息、系统状态、设备信息（页脚 4 个圆点，去掉官方第 5 页 GPS）
+ - 两套渲染路径：`screen_theme=official` 走官方模板（默认），`custom` 保留经典页面作为回退
+ - 配色主题：official（默认） / aurora / neon_cyber / sunset_synth / mono_classic，随 `/usr/share/pcat2d/themes/*.json` 提供
 
 设备控制（经 MCU，失败自动降级并显示 `mcu_err`）：
 
@@ -34,6 +39,7 @@ LuCI 控制页（服务 → Photonicat2 控制页）：
 
 - 设备状态（风扇/板温/电池/充电器/屏幕/pcat2d 服务，5 s 轮询）
 - 屏幕设置、风扇控制、充电上限、电源 LED、蜂鸣器
+ - 屏幕主题：显示模板（官方版式 / 经典页面）与配色主题切换，保存后即时重载
 - 「保存并应用」即时下发，配置持久化在 `/etc/config/pcat2d`
 
 ## 安装
@@ -55,12 +61,14 @@ make package/pcat2d/compile V=s
 
 ```sh
 # 把 pcat2d-<version>-r1.apk（或 .ipk）传到板子上
-apk add --allow-untrusted /tmp/pcat2d-0.1.0-r1.apk
+apk add --allow-untrusted /tmp/pcat2d-0.4.0-r1.apk
 # 或（opkg 系固件）
-opkg install /tmp/pcat2d-0.1.0-r1.ipk
+opkg install /tmp/pcat2d-0.4.0-r1.ipk
 ```
 
 安装后自动启用并启动服务，刷新 LuCI 即可在「服务」菜单看到入口。
+`/etc/config/pcat2d` 是 conffile：升级包会保留你改过的选项，新增选项（如 `screen_theme`）取包内默认值。
+卸载会删除 `/usr/bin/pcat2d`、`/usr/share/pcat2d`（含 36 MB 中文字体与主题）、LuCI 视图与 init 脚本，运行态只留 `var/run/pcat2d.sock`。
 
 ### 依赖
 
@@ -85,6 +93,9 @@ opkg install /tmp/pcat2d-0.1.0-r1.ipk
 | `dim_battery_sec` | `60` | 电池供电时息屏超时（0 = 禁用） |
 | `dim_charger_sec` | `300` | 充电时息屏超时（0 = 禁用） |
 | `movement` | `1` | 移动唤醒开关 |
+| `monthly_limit_gb` | `9999` | 5G 月流量上限（GB，显示用） |
+| `screen_theme` | `official` | `official`（官方模板 4 页）/ `custom`（经典页面） |
+| `official_theme` | `official` | `official` / `aurora` / `neon_cyber` / `sunset_synth` / `mono_classic` |
 
 也可以直接通过 ubus / CLI 操作：
 
@@ -110,12 +121,14 @@ GitHub Actions（`.github/workflows/build.yml`）在打 tag（`v*`）时自动�
 
 ```
 src/                       Go 源码（单 package main）
+src/officialui/            官方模板渲染器（内嵌 self-test 与字体/SVG 渲染）
 package/pcat2d/            OpenWrt 包
   Makefile
   files/pcat2d.init        procd 服务脚本
   files/pcat2d.config      uci 默认配置
   files/rpcd-pcat2d        rpcd ubus 桥
   files/luci/...           menu / acl / 控制页 JS
+  files/usr/share/pcat2d/  官方模板资源：config.json、themes/*.json、assets/（字体与 SVG）
 .github/workflows/build.yml
 ```
 
@@ -124,7 +137,16 @@ package/pcat2d/            OpenWrt 包
 - 仅适配 Photonicat2（RK3576 + GC9307 + RK806 + photonicat-pm MCU）；其它板子需要改 GPIO/SPI 参数，当前版本未做 profile 抽象。
 - MCU 控制命令（风扇/充电上限/LED/蜂鸣器）由树内官方脚本与实测反推，未获得官方协议文档；daemon 对失败做降级处理（`mcu_err` 上报，屏幕与页面继续工作）。
 - 屏幕无 TE 引脚，全屏刷新会撕裂，因此翻页采用帘幕动画 + 条带局部刷新；静态 1 Hz 刷新仅重写变化区域。
-- 屏幕 3 页为测试页面；正式 UI（状态栏 / 电池 / 5G / CPU 页）属于后续目标，另行实现。
+- 官方模板的进度条与柱状图沿用官方黄色（主题 JSON 未给这些元素配色），文字与图标随主题变色。
+
+## 版本记录
+
+| 版本 | 内容 |
+|---|---|
+| 0.4.0 | 官方模板实时渲染（screen_theme 切换）、4 套配色主题与 LuCI 主题卡、页脚 4 圆点、资源整包分发 |
+| 0.3.0 | 5G QModem 数据接入、QModem 段自动识别、风扇智能调速、电源/移动电源识别、动态 WiFi 与设备检测 |
+| 0.2.0 | 4 页 UI、br-lan 速率、蜂窝流量统计、背光熄灭修复 |
+| 0.1.0 | 首个 feed 版本 |
 
 ## License
 

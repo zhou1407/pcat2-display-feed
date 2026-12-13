@@ -31,7 +31,8 @@ var DEFAULT = {
 	dim_battery_sec: 60,
 	dim_charger_sec: 300,
 	movement: true,
-	monthly_limit_gb: 9999
+	screen_theme: 'official',
+	official_theme: 'official'
 };
 
 var state = null;
@@ -54,12 +55,6 @@ var CSS = '.pcat2d-page{max-width:920px}' +
 function text(id, value) {
 	if (statusRefs[id])
 		statusRefs[id].textContent = value;
-}
-
-function usageSpan() {
-	var v = E('span', { 'class': 'v' }, [ '-' ]);
-	statusRefs['5G 用量'] = v;
-	return v;
 }
 
 function cell(title) {
@@ -128,13 +123,6 @@ function numberInput(value, min, max, onchange) {
 	});
 }
 
-function fmtMB(mb) {
-	mb = mb || 0;
-	if (mb >= 1024)
-		return (mb / 1024).toFixed(1) + ' GB';
-	return mb.toFixed(0) + ' MB';
-}
-
 function applyStatus(s) {
 	if (!s)
 		return;
@@ -149,8 +137,6 @@ function applyStatus(s) {
 	text('充电器', s.charger_online ? '已连接' : '未连接');
 	text('屏幕', s.awake ? ('点亮 · 亮度 ' + s.brightness + '%') : '息屏');
 	text('pcat2d 服务', '运行中' + (s.mcu_err ? ' · MCU 警告' : ''));
-	text('5G 用量', fmtMB(s.used_day_mb) + ' / ' + fmtMB(s.used_month_mb) +
-		' · 上限 ' + (s.monthly_limit_gb || 9999) + ' GB');
 }
 
 function buildSections(rebuild) {
@@ -176,6 +162,24 @@ function buildSections(rebuild) {
 		]),
 
 		E('div', { 'class': 'cbi-section' }, [
+			E('h3', {}, [ '屏幕主题' ]),
+			row('显示模板', sel([
+				[ 'official', '官方版式（4 页）' ],
+				[ 'custom', '自定义页面' ]
+			], state.screen_theme, function(v) { state.screen_theme = v; })),
+			row('配色主题', sel([
+				[ 'official', '官方默认' ],
+				[ 'aurora', 'Aurora 极光' ],
+				[ 'neon_cyber', 'Neon Cyber 霓虹' ],
+				[ 'sunset_synth', 'Sunset Synth 落日' ],
+				[ 'mono_classic', 'Mono Classic 单色' ]
+			], state.official_theme, function(v) { state.official_theme = v; })),
+			E('div', { 'class': 'cbi-value' }, [
+				E('span', { 'class': 'pcat2d-hint' }, [ '配色主题随 /usr/share/pcat2d/themes 内的主题文件提供；保存后重新加载模板，屏幕刷新后生效。' ])
+			])
+		]),
+
+		E('div', { 'class': 'cbi-section' }, [
 			E('h3', {}, [ '风扇控制' ]),
 			row('模式', sel([
 				[ 'smart_cool', '智能散热' ],
@@ -194,12 +198,6 @@ function buildSections(rebuild) {
 			E('div', { 'class': 'cbi-value' }, [
 				E('span', { 'class': 'pcat2d-hint' }, [ '通过 MCU 设置，适合长期插电使用以保护电池。' ])
 			])
-		]),
-
-		E('div', { 'class': 'cbi-section' }, [
-			E('h3', {}, [ '5G 流量统计' ]),
-			row('每月流量上限（GB）', numberInput(state.monthly_limit_gb || 9999, 1, 9999, function(v) { state.monthly_limit_gb = v; })),
-			row('当前用量', usageSpan())
 		]),
 
 		E('div', { 'class': 'cbi-section' }, [
@@ -241,7 +239,8 @@ function buildSections(rebuild) {
 					state.dim_battery_sec = DEFAULT.dim_battery_sec;
 					state.dim_charger_sec = DEFAULT.dim_charger_sec;
 					state.movement = DEFAULT.movement;
-					state.monthly_limit_gb = DEFAULT.monthly_limit_gb;
+					state.screen_theme = DEFAULT.screen_theme;
+					state.official_theme = DEFAULT.official_theme;
 					if (rebuild)
 						rebuild();
 					ui.addNotification(null, E('p', {}, [ '已填入默认值，点「保存并应用」生效。' ]));
@@ -264,7 +263,8 @@ function buildSections(rebuild) {
 						dim_battery_sec: parseInt(state.dim_battery_sec, 10) || 0,
 						dim_charger_sec: parseInt(state.dim_charger_sec, 10) || 0,
 						movement: !!state.movement,
-						monthly_limit_gb: parseInt(state.monthly_limit_gb, 10) || 9999
+						screen_theme: state.screen_theme,
+						official_theme: state.official_theme
 					};
 					callSet(payload).then(function(res) {
 						if (res && res.status) {

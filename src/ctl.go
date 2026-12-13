@@ -65,6 +65,8 @@ type statusOut struct {
 	DimChargerSec     int    `json:"dim_charger_sec"`
 	Movement          bool   `json:"movement"`
 	MonthlyLimitGB    int    `json:"monthly_limit_gb"`
+	ScreenTheme       string `json:"screen_theme"`
+	OfficialTheme     string `json:"official_theme"`
 	UsedDayMB         int    `json:"used_day_mb"`
 	UsedMonthMB       int    `json:"used_month_mb"`
 	MCUErr            string `json:"mcu_err,omitempty"`

@@ -9,7 +9,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=pcat2d
-PKG_VERSION:=0.3.0
+PKG_VERSION:=0.4.0
 PKG_RELEASE:=1
 
 PKG_LICENSE:=GPL-3.0-only
@@ -40,6 +40,9 @@ define Package/pcat2d/description
   Drives the display through /dev/spidev1.0, controls backlight, handles the
   RK805 pwrkey and the MCU (photonicat-pm) fan / charge-limit / power-LED /
   beeper controls, and exposes them to LuCI through a small ubus bridge.
+  Ships the official 4-page template renderer plus the four packaged colour
+  themes (aurora / neon_cyber / sunset_synth / mono_classic); screen_theme
+  switches between the official template and the classic pages.
 endef
 
 define Build/Compile
@@ -61,6 +64,15 @@ define Package/pcat2d/install
 	$(INSTALL_DATA) ./files/luci/acl.d/luci-app-pcat2d.json $(1)/usr/share/rpcd/acl.d/luci-app-pcat2d.json
 	$(INSTALL_DIR) $(1)/www/luci-static/resources/view/pcat2d
 	$(INSTALL_DATA) ./files/luci/view/pcat2d/control.js $(1)/www/luci-static/resources/view/pcat2d/control.js
+# Official template resources: config.json + themes + fonts/svg assets.
+# The CJK font is required for Chinese carrier and label text, so the whole
+# resource tree ships inside this package.
+	$(INSTALL_DIR) $(1)/usr/share/pcat2d
+	$(INSTALL_DATA) ./files/usr/share/pcat2d/config.json $(1)/usr/share/pcat2d/config.json
+	$(INSTALL_DIR) $(1)/usr/share/pcat2d/themes
+	$(INSTALL_DATA) ./files/usr/share/pcat2d/themes/*.json $(1)/usr/share/pcat2d/themes/
+	$(INSTALL_DIR) $(1)/usr/share/pcat2d/assets
+	$(CP) ./files/usr/share/pcat2d/assets/. $(1)/usr/share/pcat2d/assets/
 endef
 
 define Package/pcat2d/conffiles
